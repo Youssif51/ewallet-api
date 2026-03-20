@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  FROZEN
+  SUSPENDED
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER_SEND
+  TRANSFER_RECEIVE
+  FEE
+  REVERSAL
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+model User {
+  id            String     @id @default(uuid())
+  name          String
+  email         String     @unique
+  phone         String     @unique
+  password      String
+  role          UserRole   @default(USER)
+  status        UserStatus @default(ACTIVE)
+  emailVerified Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  wallet         Wallet?
+  notifications  Notification[]
+  refreshTokens  RefreshToken[]
+
+  @@index([email])
+  @@index([phone])
+}
+
+model Wallet {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  balance      Decimal  @default(0) @db.Decimal(18, 4)
+  pendingHolds Decimal  @default(0) @db.Decimal(18, 4)
+  currency     String   @default("USD")
+  version      Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user                User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sentTransactions    Transaction[] @relation("SenderWallet")
+  receivedTransactions Transaction[] @relation("RecipientWallet")
+
+  @@index([userId])
+}
+
+model Transaction {
+  id               String            @id @default(uuid())
+  referenceId      String            @unique @default(uuid())
+  type             TransactionType
+  status           TransactionStatus @default(PENDING)
+  amount           Decimal           @db.Decimal(18, 4)
+  fee              Decimal           @default(0) @db.Decimal(18, 4)
+  currency         String            @default("USD")
+  walletBalanceAfter Decimal         @db.Decimal(18, 4)
+  senderWalletId   String?
+  recipientWalletId String?
+  note             String?
+  metadata         Json?
+  idempotencyKey   String?           @unique
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  senderWallet    Wallet? @relation("SenderWallet", fields: [senderWalletId], references: [id])
+  recipientWallet Wallet? @relation("RecipientWallet", fields: [recipientWalletId], references: [id])
+
+  @@index([senderWalletId])
+  @@index([recipientWalletId])
+  @@index([type])
+  @@index([status])
+  @@index([createdAt])
+  @@index([referenceId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  isRead    Boolean  @default(false)
+  payload   Json?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  family    String
+  isRevoked Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([family])
+}
